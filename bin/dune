@@ -1,0 +1,4 @@
+(executable
+ (public_name loomba)
+ (name main)
+ (libraries loomba))
