@@ -52,7 +52,6 @@ let run_tests tests =
             | Err _  -> ""
         ) results
     in
-    print_endline @@ string_of_int test_w;
 
     results
     |> List.iter (function
