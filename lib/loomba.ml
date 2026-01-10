@@ -1,3 +1,5 @@
+exception Todo of string
+
 type term =
     | Var of string
     | Fun of string * term
@@ -11,24 +13,23 @@ let rec format_expr = function
 
 let print_expr e = e |> format_expr |> print_endline
 
+
 (* TODO: alpha-equivalence *)
 let rec substitute param body replacement =
     match body with
     | Var v -> if v = param then replacement else Var v
-    | Fun (param2, body2) -> 
-            let subbed = substitute param body2 replacement in
-            Fun (param2, subbed)
-    | App (lhs, rhs) -> 
-        let lhs_new = substitute param lhs replacement in
-        let rhs_new = substitute param rhs replacement in
-        reduce (App (lhs_new, rhs_new))
+    | Fun (param2, body2) when param = param2 -> Fun (param2, body2)
+    | Fun (param2, body2) -> Fun (param2, substitute param body2 replacement) 
+    | App (lhs, rhs) -> App (substitute param lhs replacement, substitute param rhs replacement)
 
 and reduce expression =
     match expression with
     | Var v -> Var v
     | Fun (param, body) -> Fun (param, reduce body)
-    | App (Fun (param, body), rhs) -> substitute param body rhs
-    | App (lhs, rhs) -> App (reduce lhs, reduce rhs)
+    | App (lhs, rhs) -> 
+        match reduce lhs with
+        | Fun (param, body) -> substitute param body rhs |> reduce
+        | _ as lhs-> App (lhs, reduce rhs)
 ;;
 
 let is_alphanumeric c = 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9'
@@ -54,10 +55,6 @@ let check_two str idx (c1, c2) =
         Error (Printf.sprintf "Found '%c' where '%c' should be in %s at %d" actual expected str idx)
 ;;
 
-(* 
-   (\x.\y.y) \z.z
-   (\x.\y.(\z.z) y) a
-*)
 let tokenize (input: string) =
     let open Result.Syntax in
     let rec aux i: ((term * int), string) result =
@@ -80,8 +77,8 @@ let tokenize (input: string) =
         | c -> Error (Printf.sprintf "Invalid char: '%c'" c)
     in
     try
-    let* (exp, _) = aux 0 in
-    Ok (exp)
+        let* (exp, _) = aux 0 in
+        Ok (exp)
     with
     | Invalid_argument msg -> Error (Printf.sprintf "[%s] threw: %s" input msg)
 ;;
@@ -90,3 +87,47 @@ let get_tokens_except expr =
     match tokenize expr with
     | Ok tks -> tks
     | Error e -> raise (Invalid_argument e)
+;;
+
+
+let incr_var_name n =
+    let sstr = String.split_on_char ':' n in
+    match sstr with
+    | [vname; hash] -> Printf.sprintf "%s:%d" vname (1 + int_of_string hash)
+    | [vname] -> vname ^ ":2"
+    | _ -> n
+;;
+
+let update_var tbl var =
+    match Hashtbl.find_opt tbl var with
+    | None -> Hashtbl.add tbl var var; var
+    | Some name ->
+        let incr = incr_var_name name in
+        Hashtbl.add tbl var incr; incr
+
+let alpha_pass (tokens: term) = 
+    let rec aux (equiv: (string, string) Hashtbl.t) tks = 
+        match tks with
+        | Var v -> 
+            (match Hashtbl.find_opt equiv v with
+            | None -> Var (Printf.sprintf "%s" (update_var equiv v))
+            | Some name -> Var (Printf.sprintf "%s" name))
+        | Fun (param, body) ->
+            let name = update_var equiv param in
+            let body = aux equiv body in
+            Fun (name, body)
+        | App (lhs, rhs) -> App (aux equiv lhs, aux equiv rhs)
+    in
+    aux (Hashtbl.create 16) tokens
+;;
+
+let reduce_expr expr =
+    let open Result.Syntax in
+    let* tks = tokenize expr in
+    let reduced = 
+        tks 
+        |> alpha_pass
+        |> reduce 
+    in
+    Ok reduced
+;;

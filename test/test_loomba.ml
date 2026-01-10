@@ -14,7 +14,7 @@ let color_red str = "\027[31;4m" ^ str ^ "\027[0m"
 let color_green str = "\027[32;4m" ^ str ^ "\027[0m"
 
 let run_tests tests =
-    let results =
+    let _results =
         tests
         |> List.map (fun (test, expected) ->
             match (tokenize test, tokenize expected) with
@@ -29,6 +29,22 @@ let run_tests tests =
             | Error err1, Error err2 -> Err (sprintf "test/exp failed to tokenize: [%s] [%s]" err1 err2)
             | Error err, _ -> Err (sprintf "test failed to tokenize: [%s]" err)
             | _, Error err -> Err (sprintf "exp failed to tokenize: [%s]" err)
+        )
+    in
+
+    let results = 
+        tests
+        |> List.map (fun (test, expected) ->
+            match tokenize test with
+            | Ok test_tks ->
+                let test_output = test_tks |> alpha_pass |> reduce |> format_expr in
+                let test = format_expr test_tks in
+                if test_output = expected then
+                    Pass { test; expected; output = test_output }
+                else
+                    Fail { test; expected; output = test_output }
+            | Error err -> Err (sprintf "test failed to tokenize: [%s]" err)
+
         )
     in
     let test_w =
@@ -74,8 +90,8 @@ let tests = [
     ("((\\x.\\y.y) a) b",               "b");
     ("\\x.(\\y.y) x",                   "\\x.x");
     ("\\x.(\\y.(\\z.z) y) x",           "\\x.x");
-    ("(\\x.\\y.x) y",                   "\\z.y");         (* z should have any name that isn't y, alpha-conversion *)
-    ("(\\x.\\y.(x) y) y",               "\\z.(y) z");     (* z should have any name that isn't y, alpha-conversion *)
+    ("(\\x.\\y.x) y",                   "\\y:2.y");
+    ("(\\x.\\y.(x) y) y",               "\\y:2.(y) y:2");
     ("((\\x.\\y.x) (\\z.z) a) b",       "a");
     ("(\\x.(x) a) \\y.(\\z.z) y",       "a");
     ("(\\x.z) (\\t.(t) t) \\t.(t) t",   "z")
